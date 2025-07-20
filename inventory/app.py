@@ -1,0 +1,32 @@
+"""Application factory."""
+import os
+
+from flask import Flask
+
+from . import db, errors
+
+
+def create_app(config: dict = None) -> Flask:
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.update(
+        DATABASE=os.environ.get("INVENTORY_DB", os.path.join(app.instance_path, "inventory.db")),
+        SECRET_KEY=os.environ.get("INVENTORY_SECRET", "dev-only-change-me"),
+        TOKEN_MAX_AGE=8 * 3600,
+        JSON_SORT_KEYS=False,
+    )
+    if config:
+        app.config.update(config)
+    if app.config["DATABASE"] != ":memory:":
+        os.makedirs(os.path.dirname(os.path.abspath(app.config["DATABASE"])), exist_ok=True)
+
+    app.teardown_appcontext(db.close_db)
+    errors.register(app)
+    with app.app_context():
+        db.init_schema(db.get_db())
+
+    @app.get("/health")
+    def health():
+        db.get_db().execute("SELECT 1")
+        return {"status": "ok"}
+
+    return app
