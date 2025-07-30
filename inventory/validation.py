@@ -22,6 +22,7 @@ class Field:
     default: object = MISSING
     min: float = None
     max: float = None
+    min_length: int = None
     max_length: int = None
     pattern: str = None
     choices: tuple = None
@@ -59,6 +60,8 @@ def _check(name: str, value, f: Field):
         return None, f"must be >= {f.min}"
     if f.max is not None and value > f.max:
         return None, f"must be <= {f.max}"
+    if f.min_length is not None and len(value) < f.min_length:
+        return None, f"must be at least {f.min_length} characters"
     if f.max_length is not None and len(value) > f.max_length:
         return None, f"must be at most {f.max_length} characters"
     if f.pattern and not re.fullmatch(f.pattern, value):

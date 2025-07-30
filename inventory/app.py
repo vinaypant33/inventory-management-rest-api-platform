@@ -24,6 +24,10 @@ def create_app(config: dict = None) -> Flask:
     with app.app_context():
         db.init_schema(db.get_db())
 
+    from .api import auth as auth_api
+
+    app.register_blueprint(auth_api.bp, url_prefix="/api/v1")
+
     @app.get("/health")
     def health():
         db.get_db().execute("SELECT 1")
