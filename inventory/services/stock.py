@@ -41,9 +41,17 @@ def level(conn, product_id: int, warehouse_id: int) -> dict:
 
 
 def _change(conn, product_id, warehouse_id, delta, kind, reference, reason, user_id) -> int:
-    conn.execute("""INSERT INTO stock_levels (product_id, warehouse_id, on_hand) VALUES (?, ?, ?)
-                    ON CONFLICT (product_id, warehouse_id) DO UPDATE SET on_hand = on_hand + excluded.on_hand""",
-                 (product_id, warehouse_id, delta))
+    # Not an upsert: SQLite checks CHECK constraints on the row an
+    # INSERT ... ON CONFLICT *would* insert, so a negative delta written that
+    # way fails even when the existing row has enough stock.
+    cur = conn.execute("UPDATE stock_levels SET on_hand = on_hand + ? WHERE product_id = ? AND warehouse_id = ?",
+                       (delta, product_id, warehouse_id))
+    if cur.rowcount == 0:
+        if delta < 0:
+            raise InsufficientStock(f"no stock of product {product_id} in warehouse {warehouse_id}",
+                                    **level(conn, product_id, warehouse_id))
+        conn.execute("INSERT INTO stock_levels (product_id, warehouse_id, on_hand) VALUES (?, ?, ?)",
+                     (product_id, warehouse_id, delta))
     return conn.execute("""INSERT INTO stock_movements (product_id, warehouse_id, kind, quantity, reference, reason, user_id)
                            VALUES (?, ?, ?, ?, ?, ?, ?)""",
                         (product_id, warehouse_id, kind, delta, reference, reason, user_id)).lastrowid
