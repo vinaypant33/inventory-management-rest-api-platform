@@ -1,6 +1,7 @@
 from flask import Blueprint, request
 
 from ..auth import current_user, require
+from ..idempotency import idempotent
 from ..db import get_db, rows, transaction
 from ..errors import ValidationFailed
 from ..services import stock
@@ -39,6 +40,7 @@ def levels():
 
 @bp.post("/stock/receipts")
 @require("stock:receive")
+@idempotent
 def receive():
     d = validate(request.get_json(silent=True), RECEIPT)
     with transaction() as conn:
@@ -49,6 +51,7 @@ def receive():
 
 @bp.post("/stock/adjustments")
 @require("stock:adjust")
+@idempotent
 def adjust():
     d = validate(request.get_json(silent=True), ADJUSTMENT)
     if d["delta"] == 0:
@@ -60,6 +63,7 @@ def adjust():
 
 @bp.post("/stock/transfers")
 @require("stock:transfer")
+@idempotent
 def transfer():
     d = validate(request.get_json(silent=True), TRANSFER)
     with transaction() as conn:

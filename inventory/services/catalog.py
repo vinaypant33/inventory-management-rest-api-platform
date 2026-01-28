@@ -1,6 +1,6 @@
 """Products and warehouses."""
 from ..db import row, rows
-from ..errors import NotFound
+from ..errors import NotFound, PreconditionFailed
 
 PRODUCT_SORTS = {"sku", "name", "category", "unit_cost", "unit_price", "created_at", "updated_at"}
 
@@ -50,15 +50,21 @@ def create_product(conn, data: dict) -> int:
     return conn.execute(f"INSERT INTO products ({cols}) VALUES ({marks})", tuple(data.values())).lastrowid
 
 
-def update_product(conn, product_id: int, data: dict) -> None:
+def update_product(conn, product_id: int, data: dict, expected_version: int = None) -> None:
+    """``expected_version`` (from If-Match) makes the update conditional, so
+    two people editing the same product cannot silently overwrite each other."""
+    current = conn.execute("SELECT version FROM products WHERE id = ?", (product_id,)).fetchone()
+    if current is None:
+        raise NotFound(f"product {product_id} not found")
+    if expected_version is not None and current["version"] != expected_version:
+        raise PreconditionFailed(f"product {product_id} was changed (now version {current['version']}); "
+                                 "GET it again and retry", current_version=current["version"])
     if not data:
         return
     sets = ", ".join(f"{k} = ?" for k in data)
-    cur = conn.execute(f"""UPDATE products SET {sets}, version = version + 1,
-                           updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?""",
-                       (*data.values(), product_id))
-    if cur.rowcount == 0:
-        raise NotFound(f"product {product_id} not found")
+    conn.execute(f"""UPDATE products SET {sets}, version = version + 1,
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?""",
+                 (*data.values(), product_id))
 
 
 def list_warehouses(conn) -> list:

@@ -70,3 +70,15 @@ CREATE TABLE IF NOT EXISTS reservations (
     closed_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_reservations_order ON reservations (order_ref);
+
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    user_id      INTEGER NOT NULL,
+    key          TEXT NOT NULL,
+    method       TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    status       INTEGER NOT NULL,
+    response     TEXT NOT NULL,
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    PRIMARY KEY (user_id, key)
+);

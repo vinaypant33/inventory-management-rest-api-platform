@@ -3,6 +3,7 @@ import re
 from flask import Blueprint, request
 
 from ..auth import current_user, require
+from ..idempotency import idempotent
 from ..db import get_db, transaction
 from ..errors import ValidationFailed
 from ..services import orders
@@ -40,6 +41,7 @@ def _ref(order_ref: str) -> str:
 
 @bp.post("/orders/<order_ref>/reservations")
 @require("stock:reserve")
+@idempotent
 def reserve(order_ref: str):
     lines = _lines(request.get_json(silent=True))
     with transaction() as conn:
@@ -55,6 +57,7 @@ def get_order(order_ref: str):
 
 @bp.post("/orders/<order_ref>/fulfil")
 @require("stock:reserve")
+@idempotent
 def fulfil(order_ref: str):
     with transaction() as conn:
         return orders.fulfil_order(conn, _ref(order_ref), current_user()["id"])
@@ -62,6 +65,7 @@ def fulfil(order_ref: str):
 
 @bp.post("/orders/<order_ref>/cancel")
 @require("stock:reserve")
+@idempotent
 def cancel(order_ref: str):
     with transaction() as conn:
         return orders.cancel_order(conn, _ref(order_ref))
