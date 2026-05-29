@@ -9,7 +9,7 @@ releases it.
 """
 from ..db import row, rows
 from ..errors import Conflict, InsufficientStock, NotFound
-from . import stock
+from . import events, stock
 
 
 def reserve_order(conn, order_ref: str, lines: list, user_id=None) -> dict:
@@ -29,13 +29,16 @@ def reserve_order(conn, order_ref: str, lines: list, user_id=None) -> dict:
             short.append({"product_id": pid, "warehouse_id": wid, "requested": qty, "available": current["available"]})
     if short:
         raise InsufficientStock(f"{len(short)} line(s) cannot be reserved", lines=short)
-    ids = []
     for (pid, wid), qty in wanted.items():
+        before = stock.level(conn, pid, wid)["available"]
         conn.execute("UPDATE stock_levels SET reserved = reserved + ? WHERE product_id = ? AND warehouse_id = ?",
                      (qty, pid, wid))
-        ids.append(conn.execute("""INSERT INTO reservations (product_id, warehouse_id, quantity, order_ref, user_id)
-                                   VALUES (?, ?, ?, ?, ?)""", (pid, wid, qty, order_ref, user_id)).lastrowid)
-    return order(conn, order_ref)
+        conn.execute("""INSERT INTO reservations (product_id, warehouse_id, quantity, order_ref, user_id)
+                        VALUES (?, ?, ?, ?, ?)""", (pid, wid, qty, order_ref, user_id))
+        stock.notify_level(conn, pid, wid, before, "reservation")
+    result = order(conn, order_ref)
+    events.emit(conn, "order.reserved", result)
+    return result
 
 
 def order(conn, order_ref: str) -> dict:
@@ -66,13 +69,19 @@ def fulfil_order(conn, order_ref: str, user_id=None) -> dict:
         stock._change(conn, r["product_id"], r["warehouse_id"], -r["quantity"], "fulfilment", order_ref, None, user_id)
         conn.execute("""UPDATE reservations SET status = 'fulfilled',
                         closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?""", (r["id"],))
-    return order(conn, order_ref)
+    result = order(conn, order_ref)
+    events.emit(conn, "order.fulfilled", result)
+    return result
 
 
 def cancel_order(conn, order_ref: str) -> dict:
     for r in _active_lines(conn, order_ref):
+        before = stock.level(conn, r["product_id"], r["warehouse_id"])["available"]
         conn.execute("UPDATE stock_levels SET reserved = reserved - ? WHERE product_id = ? AND warehouse_id = ?",
                      (r["quantity"], r["product_id"], r["warehouse_id"]))
         conn.execute("""UPDATE reservations SET status = 'released',
                         closed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?""", (r["id"],))
-    return order(conn, order_ref)
+        stock.notify_level(conn, r["product_id"], r["warehouse_id"], before, "release")
+    result = order(conn, order_ref)
+    events.emit(conn, "order.cancelled", result)
+    return result

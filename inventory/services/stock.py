@@ -13,6 +13,7 @@ available = on_hand - reserved
 """
 from ..db import row, rows
 from ..errors import Conflict, InsufficientStock, NotFound
+from . import events
 
 
 def _active_product(conn, product_id: int, must_be_active: bool = True) -> dict:
@@ -40,7 +41,17 @@ def level(conn, product_id: int, warehouse_id: int) -> dict:
     return {"product_id": product_id, "warehouse_id": warehouse_id, **r, "available": r["on_hand"] - r["reserved"]}
 
 
+def notify_level(conn, product_id: int, warehouse_id: int, available_before: int, cause: str) -> None:
+    """Emit stock.changed, and stock.low when available stock crosses the reorder level."""
+    now = level(conn, product_id, warehouse_id)
+    p = conn.execute("SELECT sku, reorder_level FROM products WHERE id = ?", (product_id,)).fetchone()
+    events.emit(conn, "stock.changed", {**now, "sku": p["sku"], "cause": cause})
+    if now["available"] <= p["reorder_level"] < available_before:
+        events.emit(conn, "stock.low", {**now, "sku": p["sku"], "reorder_level": p["reorder_level"]})
+
+
 def _change(conn, product_id, warehouse_id, delta, kind, reference, reason, user_id) -> int:
+    before = level(conn, product_id, warehouse_id)["available"]
     # Not an upsert: SQLite checks CHECK constraints on the row an
     # INSERT ... ON CONFLICT *would* insert, so a negative delta written that
     # way fails even when the existing row has enough stock.
@@ -52,9 +63,11 @@ def _change(conn, product_id, warehouse_id, delta, kind, reference, reason, user
                                     **level(conn, product_id, warehouse_id))
         conn.execute("INSERT INTO stock_levels (product_id, warehouse_id, on_hand) VALUES (?, ?, ?)",
                      (product_id, warehouse_id, delta))
-    return conn.execute("""INSERT INTO stock_movements (product_id, warehouse_id, kind, quantity, reference, reason, user_id)
-                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                        (product_id, warehouse_id, kind, delta, reference, reason, user_id)).lastrowid
+    movement = conn.execute("""INSERT INTO stock_movements (product_id, warehouse_id, kind, quantity, reference, reason,
+                               user_id) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                            (product_id, warehouse_id, kind, delta, reference, reason, user_id)).lastrowid
+    notify_level(conn, product_id, warehouse_id, before, kind)
+    return movement
 
 
 def receive(conn, product_id, warehouse_id, quantity, reference=None, user_id=None) -> dict:
