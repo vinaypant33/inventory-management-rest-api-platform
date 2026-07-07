@@ -112,3 +112,16 @@ CREATE TABLE IF NOT EXISTS deliveries (
     delivered_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_deliveries_due ON deliveries (status, next_attempt_at);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id          INTEGER PRIMARY KEY,
+    request_id  TEXT NOT NULL,
+    user_id     INTEGER,
+    method      TEXT NOT NULL,
+    path        TEXT NOT NULL,
+    status      INTEGER NOT NULL,
+    duration_ms REAL,
+    remote_addr TEXT,
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS ix_audit_user ON audit_log (user_id, created_at);

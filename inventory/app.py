@@ -3,7 +3,7 @@ import os
 
 from flask import Flask
 
-from . import db, errors
+from . import audit, db, errors
 
 
 def create_app(config: dict = None) -> Flask:
@@ -21,13 +21,14 @@ def create_app(config: dict = None) -> Flask:
 
     app.teardown_appcontext(db.close_db)
     errors.register(app)
+    audit.register(app)
     with app.app_context():
         db.init_schema(db.get_db())
 
     from .api import auth as auth_api, catalog as catalog_api, orders as orders_api, stock as stock_api
     from .api import reports as reports_api, webhooks as webhooks_api
 
-    for bp in (auth_api.bp, catalog_api.bp, stock_api.bp, orders_api.bp, webhooks_api.bp, reports_api.bp):
+    for bp in (auth_api.bp, catalog_api.bp, stock_api.bp, orders_api.bp, webhooks_api.bp, reports_api.bp, audit.bp):
         app.register_blueprint(bp, url_prefix="/api/v1")
 
     @app.get("/health")
