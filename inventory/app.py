@@ -31,6 +31,10 @@ def create_app(config: dict = None) -> Flask:
     for bp in (auth_api.bp, catalog_api.bp, stock_api.bp, orders_api.bp, webhooks_api.bp, reports_api.bp, audit.bp):
         app.register_blueprint(bp, url_prefix="/api/v1")
 
+    from . import openapi
+
+    app.register_blueprint(openapi.bp)
+
     @app.get("/health")
     def health():
         db.get_db().execute("SELECT 1")

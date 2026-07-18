@@ -81,5 +81,6 @@ def require(permission: str):
             if not can(user, permission):
                 raise Forbidden(f"role '{user['role']}' lacks permission '{permission}'", permission=permission)
             return view(*args, **kwargs)
+        wrapper.permission = permission  # read by the OpenAPI generator
         return wrapper
     return decorator
